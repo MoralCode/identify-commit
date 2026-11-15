@@ -108,6 +108,9 @@ def main() -> None:
     parser.add_argument('--level',
                     default='info',
                     help='Provide logging level. Example --loglevel debug, default=info' )
+    parser.add_argument('--all-branches',
+                    action="store_true",
+                    help='If present, this flag widens the search to include all commits, not just commits on the main branch' )
 
     args = parser.parse_args()
 
@@ -141,18 +144,30 @@ def main() -> None:
             repo = Repository(repository_path)
 
         # get commits list
-        # 2. Replicates: git rev-list --all traversal
-        logger.debug("Walking all commits (--all)...")
-        walker = repo.walk(repo.head.target, pygit2.enums.SortMode.TIME)
-
-        # Push all references (branches, tags, remotes) into the walker to cover --all
-        for refname in repo.references:
+        walker = repo.walk(None, pygit2.enums.SortMode.TIME)
+        if args.all_branches:
+            logger.info("Walking all commits (--all)...")
+            pushed_commits = set()
+            for refname in repo.references:
+                try:
+                    ref = repo.lookup_reference(refname)
+                    # Recursively peel any reference (branches, tags, remotes) to a Commit
+                    commit = ref.peel(pygit2.Commit)
+                    if commit and commit.id not in pushed_commits:
+                        walker.push(commit.id)
+                        pushed_commits.add(commit.id)
+                except Exception:
+                    # Skip references that cannot be peeled to a commit (e.g., notes, empty refs)
+                    pass
+        else:
+            # Default behavior: start from HEAD if the repository is not empty
+            logger.info("Walking commits on the main branch...")
             try:
-                target = repo.lookup_reference(refname).target
-                if isinstance(target, pygit2.Oid):
-                    walker.push(target)
+                if not repo.head_is_unborn:
+                    walker.push(repo.head.target)
+                    walker.simplify_first_parent()
             except Exception:
-                pass
+                logger.warning("Could not resolve HEAD target.")
         
         matching_commits = identify_candidate_commits(
             repo,
