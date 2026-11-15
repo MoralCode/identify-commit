@@ -103,7 +103,7 @@ def main() -> None:
     )
     parser.add_argument("repo_location", help="URL or filepath to the git repository the files came from")
     parser.add_argument(
-        "local_dir", help="Path to the directory of the local files"
+        "--local-dir", help="Path to the directory of the local files, Defaults to the current directory", default="."
     )
     parser.add_argument('--level',
                     default='info',
